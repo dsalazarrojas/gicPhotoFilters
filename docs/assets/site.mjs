@@ -24,6 +24,9 @@ const SITE = {
   catalogPath: '/docs/filters-index.json',
   appLink: '/about.html#app-availability',
 };
+const EVENT_COUNTER_URL = 'https://f.gic.mx/e';
+const EVENT_COUNTER_SITE = 'photofilters';
+const EVENT_COUNTER_EVENTS = new Set(['filter_download', 'filter_publish_card']);
 
 const CATEGORY_META = [
   { id: 'holiday_seasonal', slug: 'holiday-seasonal', emoji: '🎄', name: 'Holiday & Seasonal', count: 25, aiRequired: 'Yes', description: 'Festive looks for Christmas, spring celebrations, spooky nights, and every seasonal moment in between.' },
@@ -1041,8 +1044,18 @@ function showToast(message) {
 
 function track(eventName, detail = {}) {
   if (!hasDom) return;
-  // Website analytics are cookieless Cloudflare Web Analytics at the edge; keep
-  // dispatching local events for in-page listeners and future server-side hooks.
+  // Count only the two phase-2 conversion events server-side (counts only; no
+  // identifiers/cookies). Fire-and-forget: failures must never affect the page.
+  if (EVENT_COUNTER_EVENTS.has(eventName)) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const payload = JSON.stringify({ site: EVENT_COUNTER_SITE, event: eventName });
+        navigator.sendBeacon(EVENT_COUNTER_URL, new Blob([payload], { type: 'text/plain;charset=UTF-8' }));
+      }
+    } catch (_) {
+      // Counting must never block navigation or break the page.
+    }
+  }
   window.dispatchEvent(new CustomEvent(`gic:${eventName}`, { detail }));
 }
 
