@@ -23,14 +23,7 @@ const SITE = {
   baseUrl: 'https://photofilters.gic.mx',
   catalogPath: '/docs/filters-index.json',
   appLink: '/about.html#app-availability',
-  configPath: '/docs/assets/site-config.json',
 };
-
-const DEFAULT_SITE_CONFIG = Object.freeze({
-  analytics: {
-    googleAnalyticsMeasurementId: '',
-  },
-});
 
 const CATEGORY_META = [
   { id: 'holiday_seasonal', slug: 'holiday-seasonal', emoji: '🎄', name: 'Holiday & Seasonal', count: 25, aiRequired: 'Yes', description: 'Festive looks for Christmas, spring celebrations, spooky nights, and every seasonal moment in between.' },
@@ -230,9 +223,6 @@ const FALLBACK_CATALOG = {
 const hasDom = typeof window !== 'undefined' && typeof document !== 'undefined';
 const previewCache = new Map();
 const toastTimers = new Set();
-let runtimeConfig = DEFAULT_SITE_CONFIG;
-let runtimeConfigPromise;
-let analyticsPromise;
 let healthSnapshotPromise;
 
 function syncHeaderSettingsState(root = document) {
@@ -406,76 +396,6 @@ function buildViralShareCopy(filter, options = {}) {
   const trendLabel = String(options.trendLabel || '').trim();
   const suffix = trendLabel ? ` Join ${trendLabel} next.` : ' Try it next.';
   return `${filter?.shareText || `Made with ${SITE.name}:`} ${suffix}`.trim();
-}
-
-function normalizeSiteConfig(rawConfig = {}) {
-  const measurementId = typeof rawConfig?.analytics?.googleAnalyticsMeasurementId === 'string'
-    ? rawConfig.analytics.googleAnalyticsMeasurementId.trim()
-    : '';
-  return {
-    analytics: {
-      googleAnalyticsMeasurementId: measurementId,
-    },
-  };
-}
-
-async function loadSiteConfig() {
-  if (!hasDom) return runtimeConfig;
-  if (runtimeConfigPromise) return runtimeConfigPromise;
-  runtimeConfigPromise = fetch(SITE.configPath, { cache: 'no-store' })
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`Site config request failed: ${response.status}`);
-      return response.json();
-    })
-    .then((payload) => {
-      runtimeConfig = normalizeSiteConfig(payload);
-      return runtimeConfig;
-    })
-    .catch(() => {
-      runtimeConfig = DEFAULT_SITE_CONFIG;
-      return runtimeConfig;
-    });
-  return runtimeConfigPromise;
-}
-
-function getGoogleAnalyticsMeasurementId(config = runtimeConfig) {
-  return config.analytics.googleAnalyticsMeasurementId;
-}
-
-function loadExternalScript(src, attributes = {}) {
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[src="${src}"]`);
-    if (existing) {
-      resolve(existing);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    Object.entries(attributes).forEach(([key, value]) => {
-      script.setAttribute(key, value);
-    });
-    script.addEventListener('load', () => resolve(script), { once: true });
-    script.addEventListener('error', reject, { once: true });
-    document.head.append(script);
-  });
-}
-
-async function initAnalytics(config = runtimeConfig) {
-  if (!hasDom) return;
-  if (analyticsPromise) return analyticsPromise;
-  const measurementId = getGoogleAnalyticsMeasurementId(config);
-  if (!measurementId) return;
-  window.dataLayer = window.dataLayer || [];
-  window.gtag = window.gtag || function gtag() {
-    window.dataLayer.push(arguments);
-  };
-  window.gtag('js', new Date());
-  window.gtag('config', measurementId);
-  analyticsPromise = loadExternalScript(`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`, {
-    'data-analytics-loader': 'google-analytics',
-  }).catch(() => undefined);
-  return analyticsPromise;
 }
 
 function getCategory(categoryId) {
@@ -1121,9 +1041,8 @@ function showToast(message) {
 
 function track(eventName, detail = {}) {
   if (!hasDom) return;
-  if (typeof window.gtag === 'function') {
-    window.gtag('event', eventName, detail);
-  }
+  // Website analytics are cookieless Cloudflare Web Analytics at the edge; keep
+  // dispatching local events for in-page listeners and future server-side hooks.
   window.dispatchEvent(new CustomEvent(`gic:${eventName}`, { detail }));
 }
 
@@ -3696,8 +3615,6 @@ async function initApp() {
   const page = document.body.dataset.page || 'home';
   applyTheme(loadThemePreference());
   injectShell(page);
-  const config = await loadSiteConfig();
-  await initAnalytics(config);
   switch (page) {
     case 'home':
       initHomePage();
